@@ -1,66 +1,139 @@
 'use client'
-import type { FC } from 'react'
-import {
-  RiArrowRightUpLine,
-  RiBugLine,
-} from '@remixicon/react'
-import * as React from 'react'
+import type { ButtonProps } from '@langgenius/dify-ui/button'
+import type { ReactNode } from 'react'
+import { Button } from '@langgenius/dify-ui/button'
+import { cn } from '@langgenius/dify-ui/cn'
+import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
+import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import Button from '@/app/components/base/button'
-import Tooltip from '@/app/components/base/tooltip'
+import { TextLink } from '@/app/components/base/text-link'
 import { useDocLink } from '@/context/i18n'
-import { useDebugKey } from '@/service/use-plugins'
+import { systemFeaturesQueryOptions } from '@/features/system-features/client'
+import { consoleQuery } from '@/service/console'
 import KeyValueItem from '../base/key-value-item'
+import { PluginSidecarPanel } from './plugin-sidecar-panel'
+import { PluginUpgradeBadge } from './plugin-upgrade-badge'
+import { useOpenPluginPricing } from './use-open-plugin-pricing'
 
 const i18nPrefix = 'debugInfo'
 
-const DebugInfo: FC = () => {
-  const { t } = useTranslation()
-  const docLink = useDocLink()
-  const { data: info, isLoading } = useDebugKey()
+type DebugInfoProps = {
+  triggerClassName?: string
+  triggerContent?: ReactNode
+  triggerVariant?: ButtonProps['variant']
+}
 
-  // info.key likes 4580bdb7-b878-471c-a8a4-bfd760263a53 mask the middle part using *.
-  const maskedKey = info?.key?.replace(/(.{8})(.*)(.{8})/, '$1********$3')
+function deniesPluginDebugging(features: object) {
+  return 'can_debug_plugin' in features && features.can_debug_plugin === false
+}
 
-  if (isLoading)
-    return null
+function DebugInfo({
+  triggerClassName,
+  triggerContent,
+  triggerVariant = 'secondary',
+}: DebugInfoProps) {
+  const { t } = useTranslation(['plugin'])
+  const openPricing = useOpenPluginPricing()
+  const { data: system } = useSuspenseQuery(systemFeaturesQueryOptions())
+  const { data: debugEnabled } = useSuspenseQuery(
+    consoleQuery.features.get.queryOptions({
+      select: (features) =>
+        features.plugin_debug_enabled === true && !deniesPluginDebugging(features),
+    }),
+  )
+  const title = t(($) => $[`${i18nPrefix}.title`], { ns: 'plugin' })
+  const triggerClassNames = cn(
+    !triggerClassName && 'size-full p-2 text-components-button-secondary-text',
+    triggerClassName,
+  )
+
+  if (deniesPluginDebugging(system) || !debugEnabled) {
+    if (system.deployment_edition !== 'CLOUD') return null
+
+    return (
+      <Button variant={triggerVariant} className={triggerClassNames} onClick={openPricing}>
+        {triggerContent ?? title}
+        <PluginUpgradeBadge />
+      </Button>
+    )
+  }
 
   return (
-    <Tooltip
-      triggerMethod="click"
-      disabled={!info}
-      popupContent={(
-        <>
-          <div className="flex items-center gap-1 self-stretch">
-            <span className="system-sm-semibold flex shrink-0 grow basis-0 flex-col items-start justify-center text-text-secondary">{t(`${i18nPrefix}.title`, { ns: 'plugin' })}</span>
-            <a href={docLink('/develop-plugin/features-and-specs/plugin-types/remote-debug-a-plugin')} target="_blank" className="flex cursor-pointer items-center gap-0.5 text-text-accent-light-mode-only">
-              <span className="system-xs-medium">{t(`${i18nPrefix}.viewDocs`, { ns: 'plugin' })}</span>
-              <RiArrowRightUpLine className="h-3 w-3" />
-            </a>
-          </div>
-          <div className="space-y-0.5">
-            <KeyValueItem
-              label="URL"
-              value={`${info?.host}:${info?.port}`}
-            />
-            <KeyValueItem
-              label="Key"
-              value={info?.key || ''}
-              maskedValue={maskedKey}
-            />
-          </div>
-        </>
-      )}
-      popupClassName="flex flex-col items-start w-[256px] px-4 py-3.5 gap-1 border border-components-panel-border
-        rounded-xl bg-components-tooltip-bg shadows-shadow-lg z-50"
-      asChild={false}
-      position="bottom"
-    >
-      <Button className="h-full w-full p-2 text-components-button-secondary-text">
-        <RiBugLine className="h-4 w-4" />
-      </Button>
-    </Tooltip>
+    <DebugConnection
+      title={title}
+      triggerClassName={triggerClassNames}
+      triggerContent={triggerContent}
+      triggerVariant={triggerVariant}
+    />
   )
 }
 
-export default React.memo(DebugInfo)
+function DebugConnection({
+  title,
+  triggerClassName,
+  triggerContent,
+  triggerVariant,
+}: DebugInfoProps & { title: string }) {
+  const { t } = useTranslation(['plugin'])
+  const docLink = useDocLink()
+  const { data: info, isLoading } = useQuery(
+    consoleQuery.workspaces.current.plugin.debuggingKey.get.queryOptions(),
+  )
+  if (isLoading) return null
+
+  const trigger = triggerContent ?? <span aria-hidden className="i-ri-bug-line size-4" />
+  if (!info) {
+    return (
+      <Button variant={triggerVariant} className={triggerClassName} aria-label={title} disabled>
+        {trigger}
+      </Button>
+    )
+  }
+
+  const maskedKey = info.key?.replace(/(.{8})(.*)(.{8})/, '$1********$3')
+  return (
+    <Popover>
+      <PopoverTrigger
+        render={
+          <Button variant={triggerVariant} className={triggerClassName} aria-label={title}>
+            {trigger}
+          </Button>
+        }
+      />
+      <PopoverContent side="top" align="start" className="border-0 bg-transparent p-0 shadow-none">
+        <PluginSidecarPanel
+          title={title}
+          footer={
+            <div className="flex w-full shrink-0 flex-col items-start">
+              <div className="flex w-full shrink-0 items-center justify-end gap-2 px-4 pt-2 pb-4">
+                <div className="flex min-w-0 flex-1 items-center gap-1">
+                  <TextLink
+                    href={docLink(
+                      '/develop-plugin/features-and-specs/plugin-types/remote-debug-a-plugin',
+                    )}
+                    target="_blank"
+                    className="system-xs-regular"
+                  >
+                    {t(($) => $[`${i18nPrefix}.viewDocs`], { ns: 'plugin' })}
+                  </TextLink>
+                </div>
+              </div>
+            </div>
+          }
+        >
+          <div className="flex w-full shrink-0 flex-col items-start justify-center gap-1 px-4 py-2">
+            <KeyValueItem label="Port" value={`${info.host}:${info.port}`} />
+            <KeyValueItem
+              label="Key"
+              value={info.key || ''}
+              maskedValue={maskedKey}
+              valueMaxWidthClassName="max-w-[224px]"
+            />
+          </div>
+        </PluginSidecarPanel>
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+export default DebugInfo

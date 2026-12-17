@@ -1,10 +1,11 @@
 'use client'
 import type { PluginDetail } from '@/app/components/plugins/types'
-import * as React from 'react'
+import { cn } from '@langgenius/dify-ui/cn'
+import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
+import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
-import Tooltip from '@/app/components/base/tooltip'
-import { cn } from '@/utils/classnames'
-import { CreateButtonType, CreateSubscriptionButton } from './create'
+import { CreateSubscriptionButton } from './create'
+import { CreateButtonType } from './create/types'
 import SubscriptionCard from './subscription-card'
 import { useSubscriptionList } from './use-subscription-list'
 
@@ -13,11 +14,13 @@ type SubscriptionListViewProps = {
   pluginDetail?: PluginDetail
 }
 
-export const SubscriptionListView: React.FC<SubscriptionListViewProps> = ({
+export const SubscriptionListView = ({
   showTopBorder = false,
   pluginDetail,
-}) => {
-  const { t } = useTranslation()
+}: SubscriptionListViewProps) => {
+  const titleId = useId()
+
+  const { t } = useTranslation(['pluginTrigger'])
   const { subscriptions } = useSubscriptionList()
 
   const subscriptionCount = subscriptions?.length || 0
@@ -27,20 +30,27 @@ export const SubscriptionListView: React.FC<SubscriptionListViewProps> = ({
       <div className="relative flex items-center justify-between">
         {subscriptionCount > 0 && (
           <div className="flex h-8 shrink-0 items-center gap-1">
-            <span className="system-sm-semibold-uppercase text-text-secondary">
-              {t('subscription.listNum', { ns: 'pluginTrigger', num: subscriptionCount })}
+            <span id={titleId} className="system-sm-semibold-uppercase text-text-secondary">
+              {t(($) => $['subscription.listNum'], { ns: 'pluginTrigger', num: subscriptionCount })}
             </span>
-            <Tooltip popupContent={t('subscription.list.tip', { ns: 'pluginTrigger' })} />
+            <Infotip>
+              <InfotipTrigger aria-labelledby={titleId} />
+              <InfotipContent aria-labelledby={titleId}>
+                {t(($) => $['subscription.list.tip'], { ns: 'pluginTrigger' })}
+              </InfotipContent>
+            </Infotip>
           </div>
         )}
         <CreateSubscriptionButton
-          buttonType={subscriptionCount > 0 ? CreateButtonType.ICON_BUTTON : CreateButtonType.FULL_BUTTON}
+          buttonType={
+            subscriptionCount > 0 ? CreateButtonType.ICON_BUTTON : CreateButtonType.FULL_BUTTON
+          }
         />
       </div>
 
       {subscriptionCount > 0 && (
         <div className="flex flex-col gap-1">
-          {subscriptions?.map(subscription => (
+          {subscriptions?.map((subscription) => (
             <SubscriptionCard
               key={subscription.id}
               data={subscription}

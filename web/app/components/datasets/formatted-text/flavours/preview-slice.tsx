@@ -1,6 +1,17 @@
-import type { FC, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import type { SliceProps } from './type'
-import { autoUpdate, flip, inline, shift, useDismiss, useFloating, useHover, useInteractions, useRole } from '@floating-ui/react'
+// oxlint-disable-next-line no-restricted-imports -- Multi-line inline slice tooltips require Floating UI inline() middleware and move-aware hover positioning not exposed by Dify UI Tooltip.
+import {
+  autoUpdate,
+  flip,
+  inline,
+  shift,
+  useDismiss,
+  useFloating,
+  useHover,
+  useInteractions,
+  useRole,
+} from '@floating-ui/react'
 import { useState } from 'react'
 import { SliceContainer, SliceContent, SliceDivider, SliceLabel } from './shared'
 
@@ -11,7 +22,7 @@ type PreviewSliceProps = SliceProps<{
   dividerClassName?: string
 }>
 
-export const PreviewSlice: FC<PreviewSliceProps> = (props) => {
+export const PreviewSlice = (props: PreviewSliceProps) => {
   const { label, className, text, tooltip, labelInnerClassName, dividerClassName, ...rest } = props
   const [tooltipOpen, setTooltipOpen] = useState(false)
   const { refs, floatingStyles, context } = useFloating({
@@ -19,11 +30,7 @@ export const PreviewSlice: FC<PreviewSliceProps> = (props) => {
     onOpenChange: setTooltipOpen,
     whileElementsMounted: autoUpdate,
     placement: 'top',
-    middleware: [
-      inline(),
-      flip(),
-      shift(),
-    ],
+    middleware: [inline(), flip(), shift()],
   })
   const hover = useHover(context, {
     delay: { open: 500 },

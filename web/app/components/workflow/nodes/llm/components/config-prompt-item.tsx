@@ -1,17 +1,21 @@
 'use client'
-import type { FC } from 'react'
-import type { ModelConfig, PromptItem, Variable } from '../../../types'
-import * as React from 'react'
-import { useCallback } from 'react'
+import type { SelectorParam } from 'i18next'
+import type { ModelConfig, Node, NodeOutPutVar, PromptItem, Variable } from '../../../types'
+import { Infotip, InfotipContent, InfotipTrigger } from '@langgenius/dify-ui/infotip'
+import { useTimeout } from '@langgenius/dify-ui/use-timeout'
+import { memo, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
-import Tooltip from '@/app/components/base/tooltip'
 import Editor from '@/app/components/workflow/nodes/_base/components/prompt/editor'
 import TypeSelector from '@/app/components/workflow/nodes/_base/components/selector'
 import { PromptRole } from '@/models/debug'
-import { useWorkflowStore } from '../../../store'
+import { useWorkflowStore } from '../../../store/workflow'
 import { EditionType } from '../../../types'
 
-const i18nPrefix = 'nodes.llm'
+const roleDescriptionSelectors: Record<PromptRole, SelectorParam<'workflowModels'>> = {
+  [PromptRole.system]: ($) => $['nodes.llm.roleDescription.system'],
+  [PromptRole.user]: ($) => $['nodes.llm.roleDescription.user'],
+  [PromptRole.assistant]: ($) => $['nodes.llm.roleDescription.assistant'],
+}
 
 type Props = {
   instanceId: string
@@ -25,20 +29,18 @@ type Props = {
   isChatModel: boolean
   isChatApp: boolean
   payload: PromptItem
-  handleChatModeMessageRoleChange: (role: PromptRole) => void
-  onPromptChange: (p: string) => void
-  onEditionTypeChange: (editionType: EditionType) => void
-  onRemove: () => void
+  onChange: (id: string, change: Partial<PromptItem>, itemWithoutId?: PromptItem) => void
+  onRemove: (id: string) => void
   isShowContext: boolean
   hasSetBlockStatus: {
     context: boolean
     history: boolean
     query: boolean
   }
-  availableVars: any
-  availableNodes: any
+  availableVars: NodeOutPutVar[]
+  availableNodes: Node[]
   varList: Variable[]
-  handleAddVariable: (payload: any) => void
+  handleAddVariable: (payload: Variable) => void
   modelConfig?: ModelConfig
 }
 
@@ -57,9 +59,9 @@ const roleOptions = [
   },
 ]
 
-const roleOptionsWithoutSystemRole = roleOptions.filter(item => item.value !== PromptRole.system)
+const roleOptionsWithoutSystemRole = roleOptions.filter((item) => item.value !== PromptRole.system)
 
-const ConfigPromptItem: FC<Props> = ({
+const ConfigPromptItem = ({
   instanceId,
   className,
   headerClassName,
@@ -68,12 +70,10 @@ const ConfigPromptItem: FC<Props> = ({
   id,
   nodeId,
   canRemove,
-  handleChatModeMessageRoleChange,
   isChatModel,
   isChatApp,
   payload,
-  onPromptChange,
-  onEditionTypeChange,
+  onChange,
   onRemove,
   isShowContext,
   hasSetBlockStatus,
@@ -82,17 +82,38 @@ const ConfigPromptItem: FC<Props> = ({
   varList,
   handleAddVariable,
   modelConfig,
-}) => {
-  const { t } = useTranslation()
+}: Props) => {
+  const { t } = useTranslation(['workflow', 'workflowModels'])
+  const roleDescription = payload.role
+    ? t(roleDescriptionSelectors[payload.role], { ns: 'workflowModels' })
+    : undefined
   const workflowStore = useWorkflowStore()
-  const {
-    setControlPromptEditorRerenderKey,
-  } = workflowStore.getState()
+  const { setControlPromptEditorRerenderKey } = workflowStore.getState()
+  const rerenderTimeout = useTimeout()
+  const itemWithoutId = payload.id ? undefined : payload
+  const isJinja = payload.edition_type === EditionType.jinja2
 
-  const handleGenerated = useCallback((prompt: string) => {
-    onPromptChange(prompt)
-    setTimeout(() => setControlPromptEditorRerenderKey(Date.now()))
-  }, [onPromptChange, setControlPromptEditorRerenderKey])
+  const handleRoleChange = useCallback(
+    (role: PromptRole) => onChange(id, { role }, itemWithoutId),
+    [id, itemWithoutId, onChange],
+  )
+  const handlePromptChange = useCallback(
+    (text: string) => onChange(id, isJinja ? { jinja2_text: text } : { text }, itemWithoutId),
+    [id, isJinja, itemWithoutId, onChange],
+  )
+  const handleEditionTypeChange = useCallback(
+    (edition_type: EditionType) => onChange(id, { edition_type }, itemWithoutId),
+    [id, itemWithoutId, onChange],
+  )
+  const handleRemove = useCallback(() => onRemove(id), [id, onRemove])
+
+  const handleGenerated = useCallback(
+    (prompt: string) => {
+      handlePromptChange(prompt)
+      rerenderTimeout.start(0, () => setControlPromptEditorRerenderKey(Date.now()))
+    },
+    [handlePromptChange, rerenderTimeout, setControlPromptEditorRerenderKey],
+  )
 
   return (
     <Editor
@@ -100,38 +121,38 @@ const ConfigPromptItem: FC<Props> = ({
       headerClassName={headerClassName}
       instanceId={instanceId}
       key={instanceId}
-      title={(
-        <div className="relative left-1 flex items-center">
-          {payload.role === PromptRole.system
-            ? (
-                <div className="relative left-[-4px] text-xs font-semibold uppercase text-text-secondary">
-                  SYSTEM
-                </div>
-              )
-            : (
-                <TypeSelector
-                  value={payload.role as string}
-                  allOptions={roleOptions}
-                  options={canNotChooseSystemRole ? roleOptionsWithoutSystemRole : roleOptions}
-                  onChange={handleChatModeMessageRoleChange}
-                  triggerClassName="text-xs font-semibold text-text-secondary uppercase"
-                  itemClassName="text-[13px] font-medium text-text-secondary"
-                />
-              )}
+      title={
+        <div className="relative inset-s-1 flex items-center">
+          {payload.role === PromptRole.system ? (
+            <div className="relative -inset-s-1 text-xs font-semibold text-text-secondary uppercase">
+              SYSTEM
+            </div>
+          ) : (
+            <TypeSelector
+              value={payload.role}
+              allOptions={roleOptions}
+              options={canNotChooseSystemRole ? roleOptionsWithoutSystemRole : roleOptions}
+              onChange={handleRoleChange}
+              triggerClassName="text-xs font-semibold text-text-secondary uppercase"
+              itemClassName="text-[13px] font-medium text-text-secondary"
+            />
+          )}
 
-          <Tooltip
-            popupContent={
-              <div className="max-w-[180px]">{!!payload.role && t(`${i18nPrefix}.roleDescription.${payload.role}`, { ns: 'workflow' })}</div>
-            }
-            triggerClassName="w-4 h-4"
-          />
+          {roleDescription && payload.role && (
+            <Infotip>
+              <InfotipTrigger aria-label={payload.role} />
+              <InfotipContent aria-label={payload.role} className="w-45">
+                {roleDescription}
+              </InfotipContent>
+            </Infotip>
+          )}
         </div>
-      )}
-      value={payload.edition_type === EditionType.jinja2 ? (payload.jinja2_text || '') : payload.text}
-      onChange={onPromptChange}
+      }
+      value={isJinja ? payload.jinja2_text || '' : payload.text}
+      onChange={handlePromptChange}
       readOnly={readOnly}
       showRemove={canRemove}
-      onRemove={onRemove}
+      onRemove={handleRemove}
       isChatModel={isChatModel}
       isChatApp={isChatApp}
       isShowContext={isShowContext}
@@ -145,11 +166,11 @@ const ConfigPromptItem: FC<Props> = ({
       modelConfig={modelConfig}
       isSupportJinja
       editionType={payload.edition_type}
-      onEditionTypeChange={onEditionTypeChange}
+      onEditionTypeChange={handleEditionTypeChange}
       varList={varList}
       handleAddVariable={handleAddVariable}
       isSupportFileVar
     />
   )
 }
-export default React.memo(ConfigPromptItem)
+export default memo(ConfigPromptItem)

@@ -1,20 +1,19 @@
-import * as React from 'react'
-import { cn } from '@/utils/classnames'
+import { cn } from '@langgenius/dify-ui/cn'
+import { memo } from 'react'
 
 type MaskProps = {
   className?: string
 }
 
-export const Mask = ({
-  className,
-}: MaskProps) => {
+const Mask = ({ className }: MaskProps) => {
   return (
-    <div className={cn(
-      'h-12 bg-gradient-to-b from-components-panel-bg-transparent to-components-panel-bg',
-      className,
-    )}
+    <div
+      className={cn(
+        'h-12 bg-linear-to-b from-components-panel-bg-transparent to-components-panel-bg',
+        className,
+      )}
     />
   )
 }
 
-export default React.memo(Mask)
+export default memo(Mask)

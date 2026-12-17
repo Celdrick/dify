@@ -6,19 +6,25 @@ import type {
   ModelModalModeEnum,
   ModelProvider,
 } from '../../declarations'
-import {
-  useCallback,
-  useRef,
-  useState,
-} from 'react'
+import type { CredentialSaved } from '@/app/components/header/account-setting/model-provider-page/model-modal/handle'
+import { useMutation } from '@tanstack/react-query'
+import { useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useToastContext } from '@/app/components/base/toast/context'
-import {
-  useModelModalHandler,
-  useRefreshModel,
-} from '@/app/components/header/account-setting/model-provider-page/hooks'
-import { useDeleteModel } from '@/service/use-models'
+import { useRefreshModel } from '@/app/components/header/account-setting/model-provider-page/hooks'
+import { toast } from '@/app/notifications'
+import { consoleQuery } from '@/service/console'
+import { modelCredentialDialog } from '../../model-modal/handle'
 import { useAuthService } from './use-auth-service'
+
+type ProviderCredentialOperationPayload = {
+  credential_id: string
+}
+
+type ModelCredentialOperationPayload = {
+  credential_id: string
+  model: string
+  model_type: CustomModel['model_type']
+}
 
 export const useAuth = (
   provider: ModelProvider,
@@ -26,163 +32,205 @@ export const useAuth = (
   currentCustomConfigurationModelFixedFields?: CustomConfigurationModelFixedFields,
   extra: {
     isModelCredential?: boolean
-    onUpdate?: (newPayload?: any, formValues?: Record<string, any>) => void
+    onUpdate?: CredentialSaved
     onRemove?: (credentialId: string) => void
     mode?: ModelModalModeEnum
   } = {},
 ) => {
-  const {
-    isModelCredential,
-    onUpdate,
-    onRemove,
-    mode,
-  } = extra
-  const { t } = useTranslation()
-  const { notify } = useToastContext()
+  const { isModelCredential, onUpdate, onRemove, mode } = extra
+  const { t } = useTranslation(['common'])
   const {
     getDeleteCredentialService,
     getActiveCredentialService,
     getEditCredentialService,
     getAddCredentialService,
   } = useAuthService(provider.provider)
-  const { mutateAsync: deleteModelService } = useDeleteModel(provider.provider)
-  const handleOpenModelModal = useModelModalHandler()
+  const { mutateAsync: deleteModelService } = useMutation(
+    consoleQuery.workspaces.current.modelProviders.byProvider.models.delete.mutationOptions({
+      networkMode: 'always',
+    }),
+  )
   const { handleRefreshModel } = useRefreshModel()
-  const pendingOperationCredentialId = useRef<string | null>(null)
-  const [deleteCredentialId, setDeleteCredentialId] = useState<string | null>(null)
-  const handleSetDeleteCredentialId = useCallback((credentialId: string | null) => {
-    setDeleteCredentialId(credentialId)
-    pendingOperationCredentialId.current = credentialId
-  }, [])
-  const pendingOperationModel = useRef<CustomModel | null>(null)
-  const [deleteModel, setDeleteModel] = useState<CustomModel | null>(null)
-  const handleSetDeleteModel = useCallback((model: CustomModel | null) => {
-    setDeleteModel(model)
-    pendingOperationModel.current = model
-  }, [])
+  const [deleteTarget, setDeleteTarget] = useState<{
+    credential?: Credential
+    model?: CustomModel
+  } | null>(null)
+  const deleteCredentialId = deleteTarget?.credential?.credential_id ?? null
+  const deleteModel = deleteTarget?.model ?? null
+  const resolveModelContext = useCallback(
+    (model?: CustomModel | null): CustomModel | undefined => {
+      if (model) return model
+
+      if (!currentCustomConfigurationModelFixedFields) return undefined
+
+      return {
+        model: currentCustomConfigurationModelFixedFields.__model_name,
+        model_type: currentCustomConfigurationModelFixedFields.__model_type,
+      }
+    },
+    [currentCustomConfigurationModelFixedFields],
+  )
   const openConfirmDelete = useCallback((credential?: Credential, model?: CustomModel) => {
-    if (credential)
-      handleSetDeleteCredentialId(credential.credential_id)
-    if (model)
-      handleSetDeleteModel(model)
+    setDeleteTarget({ credential, model })
   }, [])
-  const closeConfirmDelete = useCallback(() => {
-    handleSetDeleteCredentialId(null)
-    handleSetDeleteModel(null)
+  const closeConfirmDelete = useCallback(() => setDeleteTarget(null), [])
+  const [pendingAction, setPendingAction] = useState<'activate' | 'delete' | 'save' | null>(null)
+  const doingActionRef = useRef(false)
+  const handleSetPendingAction = useCallback((action: typeof pendingAction) => {
+    doingActionRef.current = action !== null
+    setPendingAction(action)
   }, [])
-  const [doingAction, setDoingAction] = useState(false)
-  const doingActionRef = useRef(doingAction)
-  const handleSetDoingAction = useCallback((doing: boolean) => {
-    doingActionRef.current = doing
-    setDoingAction(doing)
-  }, [])
-  const handleActiveCredential = useCallback(async (credential: Credential, model?: CustomModel) => {
-    if (doingActionRef.current)
-      return
-    try {
-      handleSetDoingAction(true)
-      await getActiveCredentialService(!!model)({
-        credential_id: credential.credential_id,
-        model: model?.model,
-        model_type: model?.model_type,
-      })
-      notify({
-        type: 'success',
-        message: t('api.actionSuccess', { ns: 'common' }),
-      })
-      handleRefreshModel(provider, undefined, true)
-    }
-    finally {
-      handleSetDoingAction(false)
-    }
-  }, [getActiveCredentialService, notify, t, handleSetDoingAction])
-  const handleConfirmDelete = useCallback(async () => {
-    if (doingActionRef.current)
-      return
-    if (!pendingOperationCredentialId.current && !pendingOperationModel.current) {
-      closeConfirmDelete()
-      return
-    }
-    try {
-      handleSetDoingAction(true)
-      let payload: any = {}
-      if (pendingOperationCredentialId.current) {
-        payload = {
-          credential_id: pendingOperationCredentialId.current,
-          model: pendingOperationModel.current?.model,
-          model_type: pendingOperationModel.current?.model_type,
+  const handleActiveCredential = useCallback(
+    async (credential: Credential, model?: CustomModel) => {
+      if (doingActionRef.current) return
+      try {
+        handleSetPendingAction('activate')
+        const modelContext = model ?? (isModelCredential ? resolveModelContext() : undefined)
+        if (modelContext) {
+          const activeModelCredential = getActiveCredentialService(true) as (
+            payload: ModelCredentialOperationPayload,
+          ) => Promise<unknown>
+          await activeModelCredential({
+            credential_id: credential.credential_id,
+            model: modelContext.model,
+            model_type: modelContext.model_type,
+          })
+        } else {
+          const activeProviderCredential = getActiveCredentialService(false) as (
+            payload: ProviderCredentialOperationPayload,
+          ) => Promise<unknown>
+          await activeProviderCredential({
+            credential_id: credential.credential_id,
+          })
         }
-        await getDeleteCredentialService(!!isModelCredential)(payload)
+        toast.success(t(($) => $['api.actionSuccess'], { ns: 'common' }))
+        handleRefreshModel(provider, undefined, true)
+      } finally {
+        handleSetPendingAction(null)
       }
-      if (!pendingOperationCredentialId.current && pendingOperationModel.current) {
-        payload = {
-          model: pendingOperationModel.current.model,
-          model_type: pendingOperationModel.current.model_type,
-        }
-        await deleteModelService(payload)
-      }
-      notify({
-        type: 'success',
-        message: t('api.actionSuccess', { ns: 'common' }),
-      })
-      handleRefreshModel(provider, undefined, true)
-      onRemove?.(pendingOperationCredentialId.current ?? '')
-      closeConfirmDelete()
-    }
-    finally {
-      handleSetDoingAction(false)
-    }
-  }, [notify, t, handleSetDoingAction, getDeleteCredentialService, isModelCredential, closeConfirmDelete, handleRefreshModel, provider, configurationMethod, deleteModelService])
-  const handleSaveCredential = useCallback(async (payload: Record<string, any>) => {
-    if (doingActionRef.current)
-      return
-    try {
-      handleSetDoingAction(true)
-
-      let res: { result?: string } = {}
-      if (payload.credential_id)
-        res = await getEditCredentialService(!!isModelCredential)(payload as any)
-      else
-        res = await getAddCredentialService(!!isModelCredential)(payload as any)
-
-      if (res.result === 'success') {
-        notify({ type: 'success', message: t('actionMsg.modifiedSuccessfully', { ns: 'common' }) })
-        handleRefreshModel(provider, undefined, !payload.credential_id)
-      }
-    }
-    finally {
-      handleSetDoingAction(false)
-    }
-  }, [notify, t, handleSetDoingAction, getEditCredentialService, getAddCredentialService])
-  const handleOpenModal = useCallback((credential?: Credential, model?: CustomModel) => {
-    handleOpenModelModal(
+    },
+    [
+      getActiveCredentialService,
+      isModelCredential,
+      resolveModelContext,
+      t,
+      handleSetPendingAction,
       provider,
-      configurationMethod,
-      currentCustomConfigurationModelFixedFields,
-      {
+      handleRefreshModel,
+    ],
+  )
+  const handleConfirmDelete = useCallback(async () => {
+    if (doingActionRef.current) return
+    if (!deleteCredentialId && !deleteModel) {
+      closeConfirmDelete()
+      return
+    }
+    try {
+      handleSetPendingAction('delete')
+      if (deleteCredentialId) {
+        if (isModelCredential) {
+          const modelContext = resolveModelContext(deleteModel)
+          if (!modelContext) return
+
+          const payload = {
+            credential_id: deleteCredentialId,
+            model: modelContext.model,
+            model_type: modelContext.model_type,
+          }
+          const deleteModelCredential = getDeleteCredentialService(true)
+          await deleteModelCredential(payload)
+        } else {
+          const payload = {
+            credential_id: deleteCredentialId,
+          }
+          const deleteProviderCredential = getDeleteCredentialService(false) as (
+            payload: ProviderCredentialOperationPayload,
+          ) => Promise<unknown>
+          await deleteProviderCredential(payload)
+        }
+      } else if (deleteModel) {
+        const payload = {
+          model: deleteModel.model,
+          model_type: deleteModel.model_type,
+        }
+        await deleteModelService({ params: { provider: provider.provider }, query: payload })
+      }
+      handleRefreshModel(provider, undefined, true)
+      onRemove?.(deleteCredentialId ?? '')
+      closeConfirmDelete()
+    } finally {
+      handleSetPendingAction(null)
+    }
+  }, [
+    handleSetPendingAction,
+    getDeleteCredentialService,
+    isModelCredential,
+    closeConfirmDelete,
+    handleRefreshModel,
+    provider,
+    deleteCredentialId,
+    deleteModel,
+    onRemove,
+    deleteModelService,
+    resolveModelContext,
+  ])
+  const handleSaveCredential = useCallback(
+    async (payload: Record<string, any>) => {
+      if (doingActionRef.current) return
+      try {
+        handleSetPendingAction('save')
+        let res: {
+          result?: string
+        } = {}
+        if (payload.credential_id)
+          res = await getEditCredentialService(!!isModelCredential)(payload as any)
+        else res = await getAddCredentialService(!!isModelCredential)(payload as any)
+        if (res.result === 'success') {
+          toast.success(t(($) => $['actionMsg.modifiedSuccessfully'], { ns: 'common' }))
+          handleRefreshModel(provider, undefined, !payload.credential_id)
+        }
+      } finally {
+        handleSetPendingAction(null)
+      }
+    },
+    [
+      t,
+      handleSetPendingAction,
+      getEditCredentialService,
+      getAddCredentialService,
+      provider,
+      handleRefreshModel,
+      isModelCredential,
+    ],
+  )
+  const handleOpenModal = useCallback(
+    (credential?: Credential, model?: CustomModel) => {
+      modelCredentialDialog.openWithPayload({
+        provider,
+        configurateMethod: configurationMethod,
+        currentCustomConfigurationModelFixedFields,
         isModelCredential,
         credential,
         model,
-        onUpdate,
+        onSave: onUpdate,
         mode,
-      },
-    )
-  }, [
-    handleOpenModelModal,
-    provider,
-    configurationMethod,
-    currentCustomConfigurationModelFixedFields,
-    isModelCredential,
-    onUpdate,
-    mode,
-  ])
-
+      })
+    },
+    [
+      provider,
+      configurationMethod,
+      currentCustomConfigurationModelFixedFields,
+      isModelCredential,
+      onUpdate,
+      mode,
+    ],
+  )
   return {
-    pendingOperationCredentialId,
-    pendingOperationModel,
     openConfirmDelete,
     closeConfirmDelete,
-    doingAction,
+    doingAction: pendingAction !== null,
+    isDeleting: pendingAction === 'delete',
+    doingActionRef,
     handleActiveCredential,
     handleConfirmDelete,
     deleteCredentialId,

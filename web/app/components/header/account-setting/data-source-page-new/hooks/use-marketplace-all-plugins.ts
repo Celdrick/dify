@@ -1,61 +1,57 @@
+import type { PluginsSearchParams } from '@dify/contracts/marketplace'
+import { useDebouncedValue } from 'foxact/use-debounced-value'
+import { useMemo } from 'react'
+import { useMarketplacePluginsByCollectionId } from '@/app/components/plugins/marketplace/hooks'
 import {
-  useEffect,
-  useMemo,
-} from 'react'
-import {
+  MARKETPLACE_PANEL_CACHE_OPTIONS,
   useMarketplacePlugins,
-  useMarketplacePluginsByCollectionId,
-} from '@/app/components/plugins/marketplace/hooks'
+} from '@/app/components/plugins/marketplace/query'
 import { PluginCategoryEnum } from '@/app/components/plugins/types'
 
 export const useMarketplaceAllPlugins = (providers: any[], searchText: string) => {
   const exclude = useMemo(() => {
-    return providers.map(provider => provider.plugin_id)
+    return providers.map((provider) => provider.plugin_id)
   }, [providers])
-  const {
-    plugins: collectionPlugins = [],
-    isLoading: isCollectionLoading,
-  } = useMarketplacePluginsByCollectionId('__datasource-settings-pinned-datasources')
-  const {
-    plugins,
-    queryPlugins,
-    queryPluginsWithDebounced,
-    isLoading: isPluginsLoading,
-  } = useMarketplacePlugins()
-
-  useEffect(() => {
-    if (searchText) {
-      queryPluginsWithDebounced({
-        query: searchText,
+  const { plugins: collectionPlugins = [], isLoading: isCollectionLoading } =
+    useMarketplacePluginsByCollectionId('__datasource-settings-pinned-datasources')
+  // Typing waits 500 ms before searching; clearing the search lists the whole category at once.
+  const debouncedSearchText = useDebouncedValue(searchText, 500)
+  const marketplaceSearchParams = useMemo<PluginsSearchParams>(() => {
+    if (searchText && debouncedSearchText) {
+      return {
+        query: debouncedSearchText,
         category: PluginCategoryEnum.datasource,
         exclude,
         type: 'plugin',
         sort_by: 'install_count',
         sort_order: 'DESC',
-      })
+      }
     }
-    else {
-      queryPlugins({
-        query: '',
-        category: PluginCategoryEnum.datasource,
-        type: 'plugin',
-        page_size: 1000,
-        exclude,
-        sort_by: 'install_count',
-        sort_order: 'DESC',
-      })
+    return {
+      query: '',
+      category: PluginCategoryEnum.datasource,
+      type: 'plugin',
+      page_size: 1000,
+      exclude,
+      sort_by: 'install_count',
+      sort_order: 'DESC',
     }
-  }, [queryPlugins, queryPluginsWithDebounced, searchText, exclude])
+  }, [debouncedSearchText, exclude, searchText])
+  const pluginsQuery = useMarketplacePlugins(marketplaceSearchParams, {
+    keepPreviousResults: false,
+    ...MARKETPLACE_PANEL_CACHE_OPTIONS,
+  })
+  const plugins = pluginsQuery.data?.pages.flatMap((page) => page.plugins)
 
   const allPlugins = useMemo(() => {
-    const allPlugins = collectionPlugins.filter(plugin => !exclude.includes(plugin.plugin_id))
+    const allPlugins = collectionPlugins.filter((plugin) => !exclude.includes(plugin.plugin_id))
 
     if (plugins?.length) {
       for (let i = 0; i < plugins.length; i++) {
         const plugin = plugins[i]
 
-        if (plugin.type !== 'bundle' && !allPlugins.find(p => p.plugin_id === plugin.plugin_id))
-          allPlugins.push(plugin)
+        if (plugin!.type !== 'bundle' && !allPlugins.find((p) => p.plugin_id === plugin!.plugin_id))
+          allPlugins.push(plugin!)
       }
     }
 
@@ -64,6 +60,6 @@ export const useMarketplaceAllPlugins = (providers: any[], searchText: string) =
 
   return {
     plugins: allPlugins,
-    isLoading: isCollectionLoading || isPluginsLoading,
+    isLoading: isCollectionLoading || pluginsQuery.isLoading,
   }
 }

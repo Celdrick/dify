@@ -1,63 +1,87 @@
-import {
-  useCallback,
-  useState,
-} from 'react'
+import type { useNodesSyncDraft } from './use-nodes-sync-draft'
+import type { ExportSecretEnvironmentEvent } from '@/app/components/workflow/export-secret-env-event'
+import { useMutation } from '@tanstack/react-query'
+import { useAtomValue } from 'jotai'
+import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useToastContext } from '@/app/components/base/toast/context'
-import {
-  DSL_EXPORT_CHECK,
-} from '@/app/components/workflow/constants'
-import { useWorkflowStore } from '@/app/components/workflow/store'
+import { DSL_EXPORT_CHECK } from '@/app/components/workflow/constants'
+import { knowledgePipelineIdentityAtom } from '@/app/components/workflow/editor-resource/state'
+import { useWorkflowStore } from '@/app/components/workflow/store/workflow'
+import { toast } from '@/app/notifications'
 import { useEventEmitterContextContext } from '@/context/event-emitter'
-import { useExportPipelineDSL } from '@/service/use-pipeline'
-import { fetchWorkflowDraft } from '@/service/workflow'
+import { consoleClient } from '@/service/console'
+import { useRequestErrorDescriber } from '@/service/use-request-error-message'
 import { downloadBlob } from '@/utils/download'
-import { useNodesSyncDraft } from './use-nodes-sync-draft'
+import { useNodesSyncDraftByCanEdit } from './use-nodes-sync-draft'
 
-export const useDSL = () => {
-  const { t } = useTranslation()
-  const { notify } = useToastContext()
+type DoSyncWorkflowDraft = ReturnType<typeof useNodesSyncDraft>['doSyncWorkflowDraft']
+
+const useDSLBase = (doSyncWorkflowDraft: DoSyncWorkflowDraft) => {
+  const { t } = useTranslation(['app'])
+  const describeRequestError = useRequestErrorDescriber()
   const { eventEmitter } = useEventEmitterContextContext()
-  const [exporting, setExporting] = useState(false)
-  const { doSyncWorkflowDraft } = useNodesSyncDraft()
+  const { pipelineId } = useAtomValue(knowledgePipelineIdentityAtom)
   const workflowStore = useWorkflowStore()
-  const { mutateAsync: exportPipelineConfig } = useExportPipelineDSL()
+  const { mutateAsync: exportPipeline, isPending: isExporting } = useMutation({
+    meta: { errorToast: false },
+    mutationFn: async (include: boolean) => {
+      const { knowledgeName } = workflowStore.getState()
+      if (!pipelineId) return false
 
-  const handleExportDSL = useCallback(async (include = false) => {
-    const { pipelineId, knowledgeName } = workflowStore.getState()
-    if (!pipelineId)
-      return
+      let syncFailed = false
+      let syncError: unknown
+      await doSyncWorkflowDraft(undefined, {
+        onError: (error) => {
+          syncFailed = true
+          syncError = error
+        },
+      })
+      if (syncFailed) {
+        toast.error(
+          describeRequestError(
+            syncError,
+            t(($) => $.exportFailed, { ns: 'app' }),
+          ),
+        )
+        return false
+      }
 
-    if (exporting)
-      return
-
-    try {
-      setExporting(true)
-      await doSyncWorkflowDraft()
-      const { data } = await exportPipelineConfig({
-        pipelineId,
-        include,
+      const { data } = await consoleClient.rag.pipelines.byPipelineId.exports.get({
+        params: { pipeline_id: pipelineId },
+        query: { include_secret: String(include) },
       })
       const file = new Blob([data], { type: 'application/yaml' })
       downloadBlob({ data: file, fileName: `${knowledgeName}.pipeline` })
-    }
-    catch {
-      notify({ type: 'error', message: t('exportFailed', { ns: 'app' }) })
-    }
-    finally {
-      setExporting(false)
-    }
-  }, [notify, t, doSyncWorkflowDraft, exporting, exportPipelineConfig, workflowStore])
+      return true
+    },
+  })
+  const handleExportDSL = useCallback(
+    async (include = false): Promise<boolean> => {
+      if (isExporting) return false
 
+      try {
+        return await exportPipeline(include)
+      } catch (error) {
+        toast.error(
+          describeRequestError(
+            error,
+            t(($) => $.exportFailed, { ns: 'app' }),
+          ),
+        )
+        return false
+      }
+    },
+    [t, describeRequestError, isExporting, exportPipeline],
+  )
   const exportCheck = useCallback(async () => {
-    const { pipelineId } = workflowStore.getState()
-    if (!pipelineId)
-      return
+    if (!pipelineId) return
     try {
-      const workflowDraft = await fetchWorkflowDraft(`/rag/pipelines/${pipelineId}/workflows/draft`)
-      const list = (workflowDraft.environment_variables || []).filter(env => env.value_type === 'secret')
+      const workflowDraft = await consoleClient.rag.pipelines.byPipelineId.workflows.draft.get({
+        params: { pipeline_id: pipelineId },
+      })
+      const list = workflowDraft.environment_variables.filter((env) => env.value_type === 'secret')
       if (list.length === 0) {
-        handleExportDSL()
+        await handleExportDSL()
         return
       }
       eventEmitter?.emit({
@@ -65,15 +89,25 @@ export const useDSL = () => {
         payload: {
           data: list,
         },
-      } as any)
+      } satisfies ExportSecretEnvironmentEvent)
+    } catch (error) {
+      toast.error(
+        describeRequestError(
+          error,
+          t(($) => $.exportFailed, { ns: 'app' }),
+        ),
+      )
     }
-    catch {
-      notify({ type: 'error', message: t('exportFailed', { ns: 'app' }) })
-    }
-  }, [eventEmitter, handleExportDSL, notify, t, workflowStore])
-
+  }, [eventEmitter, handleExportDSL, t, describeRequestError, pipelineId])
   return {
     exportCheck,
     handleExportDSL,
+    isExporting,
   }
+}
+
+export const useDSLByCanEdit = (canEdit: boolean) => {
+  const { doSyncWorkflowDraft } = useNodesSyncDraftByCanEdit(canEdit)
+
+  return useDSLBase(doSyncWorkflowDraft)
 }

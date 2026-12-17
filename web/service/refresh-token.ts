@@ -1,5 +1,7 @@
 import { API_PREFIX } from '@/config'
 import { fetchWithRetry } from '@/utils'
+import { isClient } from '@/utils/client'
+import { httpErrorFromResponse, isHttpErrorStatus } from './http-error'
 
 const LOCAL_STORAGE_KEY = 'is_other_tab_refreshing'
 
@@ -7,13 +9,13 @@ let isRefreshing = false
 function waitUntilTokenRefreshed() {
   return new Promise<void>((resolve) => {
     function _check() {
+      // oxlint-disable-next-line no-restricted-properties -- Imperative auth refresh mutex coordinates cross-tab refresh locks synchronously outside React hooks.
       const isRefreshingSign = globalThis.localStorage.getItem(LOCAL_STORAGE_KEY)
       if ((isRefreshingSign && isRefreshingSign === '1') || isRefreshing) {
         setTimeout(() => {
           _check()
         }, 1000)
-      }
-      else {
+      } else {
         resolve()
       }
     }
@@ -23,6 +25,7 @@ function waitUntilTokenRefreshed() {
 
 const isRefreshingSignAvailable = function (delta: number) {
   const nowTime = new Date().getTime()
+  // oxlint-disable-next-line no-restricted-properties -- Imperative auth refresh mutex reads the cross-tab refresh timestamp synchronously outside React hooks.
   const lastTime = globalThis.localStorage.getItem('last_refresh_time') || '0'
   return nowTime - Number.parseInt(lastTime) <= delta
 }
@@ -30,13 +33,18 @@ const isRefreshingSignAvailable = function (delta: number) {
 // only one request can send
 async function getNewAccessToken(timeout: number): Promise<void> {
   try {
+    // oxlint-disable-next-line no-restricted-properties -- Imperative auth refresh mutex reads the cross-tab refresh lock synchronously outside React hooks.
     const isRefreshingSign = globalThis.localStorage.getItem(LOCAL_STORAGE_KEY)
-    if ((isRefreshingSign && isRefreshingSign === '1' && isRefreshingSignAvailable(timeout)) || isRefreshing) {
+    if (
+      (isRefreshingSign && isRefreshingSign === '1' && isRefreshingSignAvailable(timeout)) ||
+      isRefreshing
+    ) {
       await waitUntilTokenRefreshed()
-    }
-    else {
+    } else {
       isRefreshing = true
+      // oxlint-disable-next-line no-restricted-properties -- Imperative auth refresh mutex sets the cross-tab refresh lock synchronously outside React hooks.
       globalThis.localStorage.setItem(LOCAL_STORAGE_KEY, '1')
+      // oxlint-disable-next-line no-restricted-properties -- Imperative auth refresh mutex records the cross-tab refresh timestamp synchronously outside React hooks.
       globalThis.localStorage.setItem('last_refresh_time', new Date().getTime().toString())
       globalThis.addEventListener('beforeunload', releaseRefreshLock)
 
@@ -45,28 +53,27 @@ async function getNewAccessToken(timeout: number): Promise<void> {
       // it can lead to an infinite loop if the refresh attempt also returns 401.
       // To avoid this, handle token refresh separately in a dedicated function
       // that does not call baseFetch and uses a single retry mechanism.
-      const [error, ret] = await fetchWithRetry(globalThis.fetch(`${API_PREFIX}/refresh-token`, {
-        method: 'POST',
-        credentials: 'include', // Important: include cookies in the request
-        headers: {
-          'Content-Type': 'application/json;utf-8',
-        },
-        // No body needed - refresh token is in cookie
-      }))
+      const [error, ret] = await fetchWithRetry(
+        // oxlint-disable-next-line no-restricted-properties -- Token refresh must bypass baseFetch/consoleClient to prevent infinite 401 refresh recursion.
+        globalThis.fetch(`${API_PREFIX}/refresh-token`, {
+          method: 'POST',
+          credentials: 'include', // Important: include cookies in the request
+          headers: {
+            'Content-Type': 'application/json;utf-8',
+          },
+          // No body needed - refresh token is in cookie
+        }),
+      )
       if (error) {
         return Promise.reject(error)
-      }
-      else {
-        if (ret.status === 401)
-          return Promise.reject(ret)
+      } else {
+        if (isHttpErrorStatus(ret.status)) throw await httpErrorFromResponse(ret)
       }
     }
-  }
-  catch (error) {
+  } catch (error) {
     console.error(error)
-    return Promise.reject(error)
-  }
-  finally {
+    return Promise.reject(error instanceof Error ? error : new Error(String(error)))
+  } finally {
     releaseRefreshLock()
   }
 }
@@ -75,14 +82,23 @@ function releaseRefreshLock() {
   // Always clear the refresh lock to avoid cross-tab deadlocks.
   // This is safe to call multiple times and from tabs that were only waiting.
   isRefreshing = false
+  // oxlint-disable-next-line no-restricted-properties -- Unload/finally cleanup clears the cross-tab refresh lock synchronously outside React hooks.
   globalThis.localStorage.removeItem(LOCAL_STORAGE_KEY)
+  // oxlint-disable-next-line no-restricted-properties -- Unload/finally cleanup clears the cross-tab refresh timestamp synchronously outside React hooks.
   globalThis.localStorage.removeItem('last_refresh_time')
   globalThis.removeEventListener('beforeunload', releaseRefreshLock)
 }
 
 export async function refreshAccessTokenOrReLogin(timeout: number) {
-  return Promise.race([new Promise<void>((resolve, reject) => setTimeout(() => {
-    releaseRefreshLock()
-    reject(new Error('request timeout'))
-  }, timeout)), getNewAccessToken(timeout)])
+  if (!isClient) return Promise.reject(new Error('refresh token is client-only'))
+
+  return Promise.race([
+    new Promise<void>((resolve, reject) =>
+      setTimeout(() => {
+        releaseRefreshLock()
+        reject(new Error('request timeout'))
+      }, timeout),
+    ),
+    getNewAccessToken(timeout),
+  ])
 }

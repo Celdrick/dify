@@ -1,19 +1,14 @@
-import type { DataSourceCredential } from '@/types/pipeline'
-import { useBoolean } from 'ahooks'
-import * as React from 'react'
-import { useCallback, useEffect, useMemo } from 'react'
-import {
-  PortalToFollowElem,
-  PortalToFollowElemContent,
-  PortalToFollowElemTrigger,
-} from '@/app/components/base/portal-to-follow-elem'
+import type { DatasourceCredentialResponse } from '@dify/contracts/api/console/auth/types.gen'
+import { cn } from '@langgenius/dify-ui/cn'
+import { Popover, PopoverContent, PopoverTrigger } from '@langgenius/dify-ui/popover'
+import { memo, useCallback, useEffect, useMemo, useState } from 'react'
 import List from './list'
 import Trigger from './trigger'
 
 export type CredentialSelectorProps = {
   currentCredentialId: string
   onCredentialChange: (credentialId: string) => void
-  credentials: Array<DataSourceCredential>
+  credentials: Array<DatasourceCredentialResponse>
 }
 
 const CredentialSelector = ({
@@ -21,46 +16,50 @@ const CredentialSelector = ({
   onCredentialChange,
   credentials,
 }: CredentialSelectorProps) => {
-  const [open, { toggle }] = useBoolean(false)
+  const [open, setOpen] = useState(false)
 
   const currentCredential = useMemo(() => {
-    return credentials.find(cred => cred.id === currentCredentialId)
+    return credentials.find((cred) => cred.id === currentCredentialId)
   }, [credentials, currentCredentialId])
 
   useEffect(() => {
-    if (!currentCredential && credentials.length)
-      onCredentialChange(credentials[0].id)
-  }, [currentCredential, credentials])
+    if (!currentCredential && credentials.length) {
+      const fallbackCredential = credentials.find((credential) => credential.is_default)
+      onCredentialChange((fallbackCredential ?? credentials[0]!).id)
+    }
+  }, [currentCredential, credentials, onCredentialChange])
 
-  const handleCredentialChange = useCallback((credentialId: string) => {
-    onCredentialChange(credentialId)
-    toggle()
-  }, [onCredentialChange, toggle])
+  const handleCredentialChange = useCallback(
+    (credentialId: string) => {
+      onCredentialChange(credentialId)
+      setOpen(false)
+    },
+    [onCredentialChange],
+  )
 
   return (
-    <PortalToFollowElem
-      open={open}
-      onOpenChange={toggle}
-      placement="bottom-start"
-      offset={{
-        mainAxis: 4,
-      }}
-    >
-      <PortalToFollowElemTrigger onClick={toggle} className="grow overflow-hidden">
-        <Trigger
-          currentCredential={currentCredential}
-          isOpen={open}
-        />
-      </PortalToFollowElemTrigger>
-      <PortalToFollowElemContent className="z-10">
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        nativeButton={false}
+        render={(props, state) => (
+          <div {...props} className={cn('grow overflow-hidden', props.className)}>
+            <Trigger currentCredential={currentCredential} isOpen={state.open} />
+          </div>
+        )}
+      />
+      <PopoverContent
+        align="start"
+        sideOffset={4}
+        className="border-none bg-transparent shadow-none"
+      >
         <List
           currentCredentialId={currentCredentialId}
           credentials={credentials}
           onCredentialChange={handleCredentialChange}
         />
-      </PortalToFollowElemContent>
-    </PortalToFollowElem>
+      </PopoverContent>
+    </Popover>
   )
 }
 
-export default React.memo(CredentialSelector)
+export default memo(CredentialSelector)

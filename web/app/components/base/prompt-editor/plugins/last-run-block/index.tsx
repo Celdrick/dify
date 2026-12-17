@@ -1,27 +1,12 @@
 import type { LastRunBlockType } from '../../types'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { mergeRegister } from '@lexical/utils'
-import {
-  $insertNodes,
-  COMMAND_PRIORITY_EDITOR,
-  createCommand,
-} from 'lexical'
-import {
-  memo,
-  useEffect,
-} from 'react'
-import {
-  $createLastRunBlockNode,
-  LastRunBlockNode,
-} from './node'
+import { $insertNodes, COMMAND_PRIORITY_EDITOR } from 'lexical'
+import { memo, useEffect } from 'react'
+import { DELETE_LAST_RUN_COMMAND, INSERT_LAST_RUN_BLOCK_COMMAND } from './commands'
+import { $createLastRunBlockNode, LastRunBlockNode } from './node'
 
-export const INSERT_LAST_RUN_BLOCK_COMMAND = createCommand('INSERT_LAST_RUN_BLOCK_COMMAND')
-export const DELETE_LAST_RUN_COMMAND = createCommand('DELETE_LAST_RUN_COMMAND')
-
-const LastRunBlock = memo(({
-  onInsert,
-  onDelete,
-}: LastRunBlockType) => {
+const LastRunBlock = memo(({ onInsert, onDelete }: LastRunBlockType) => {
   const [editor] = useLexicalComposerContext()
 
   useEffect(() => {
@@ -36,8 +21,7 @@ const LastRunBlock = memo(({
 
           $insertNodes([Node])
 
-          if (onInsert)
-            onInsert()
+          if (onInsert) onInsert()
 
           return true
         },
@@ -46,8 +30,7 @@ const LastRunBlock = memo(({
       editor.registerCommand(
         DELETE_LAST_RUN_COMMAND,
         () => {
-          if (onDelete)
-            onDelete()
+          if (onDelete) onDelete()
 
           return true
         },
@@ -61,5 +44,3 @@ const LastRunBlock = memo(({
 LastRunBlock.displayName = 'LastRunBlock'
 
 export { LastRunBlock }
-export { default as LastRunReplacementBlock } from './last-run-block-replacement-block'
-export { LastRunBlockNode } from './node'

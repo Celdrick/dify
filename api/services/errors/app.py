@@ -1,9 +1,45 @@
+from services.entities.app_list_entities import AppListMode
+
+
+class AppDiscoveryNotFoundError(Exception):
+    pass
+
+
+class PermittedAppsUnavailableError(Exception):
+    pass
+
+
+class AppQuotaCheckError(Exception):
+    """The app quota could not be determined because its lookup failed."""
+
+
 class MoreLikeThisDisabledError(Exception):
     pass
 
 
+class AppAbnormalStatusError(Exception):
+    """The app is not in its normal operating state."""
+
+
+class AppApiDisabledError(Exception):
+    """The app owner has disabled Service API access."""
+
+
 class WorkflowHashNotEqualError(Exception):
     pass
+
+
+class DraftChangedError(Exception):
+    """The draft no longer matches the export an overwrite is based on."""
+
+
+class AppImportListModeMismatchError(Exception):
+    """The imported app is not one the app list the caller imports into shows."""
+
+    def __init__(self, *, list_mode: AppListMode, app_mode: str) -> None:
+        super().__init__(f"An app of type '{app_mode}' is not listed in mode '{list_mode}'.")
+        self.list_mode = list_mode
+        self.app_mode = app_mode
 
 
 class IsDraftWorkflowError(Exception):
@@ -14,14 +50,33 @@ class WorkflowNotFoundError(Exception):
     pass
 
 
+class WorkflowNotPublishedError(ValueError):
+    """The app has no published workflow to run.
+
+    A ValueError so surfaces that still map any ValueError keep their response.
+    """
+
+    def __init__(self) -> None:
+        super().__init__("Workflow not published")
+
+
 class WorkflowIdFormatError(Exception):
     pass
 
 
-class WorkflowQuotaLimitError(Exception):
-    """Raised when workflow execution quota is exceeded (for async/background workflows)."""
+TRIGGER_WORKFLOW_SERVICE_MODE_UNAVAILABLE_CODE = "trigger_workflow_service_mode_unavailable"
+TRIGGER_WORKFLOW_SERVICE_MODE_UNAVAILABLE_MESSAGE = (
+    "This workflow uses a trigger entry and cannot be invoked through Web App, Service API, OpenAPI, or MCP."
+)
 
-    pass
+
+class TriggerWorkflowServiceModeUnavailableError(Exception):
+    """Raised when a trigger-entry Workflow is invoked through a manual service surface."""
+
+    error_code = TRIGGER_WORKFLOW_SERVICE_MODE_UNAVAILABLE_CODE
+
+    def __init__(self) -> None:
+        super().__init__(TRIGGER_WORKFLOW_SERVICE_MODE_UNAVAILABLE_MESSAGE)
 
 
 class QuotaExceededError(ValueError):

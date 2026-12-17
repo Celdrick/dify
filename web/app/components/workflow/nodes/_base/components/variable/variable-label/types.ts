@@ -1,8 +1,5 @@
 import type { ReactNode } from 'react'
-import type {
-  BlockEnum,
-  VarType,
-} from '@/app/components/workflow/types'
+import type { BlockEnum, VarType } from '@/app/components/workflow/types'
 
 export type VariablePayload = {
   className?: string
@@ -12,6 +9,7 @@ export type VariablePayload = {
   variableType?: VarType
   onClick?: (e: React.MouseEvent<HTMLDivElement>) => void
   errorMsg?: string
+  warningMsg?: string
   isExceptionVariable?: boolean
   ref?: React.Ref<HTMLDivElement>
   notShowFullPath?: boolean

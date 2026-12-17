@@ -1,59 +1,47 @@
 'use client'
-import type { FC } from 'react'
-import type { BasicPlan } from '../type'
-import {
-  RiHardDrive3Line,
-} from '@remixicon/react'
-import * as React from 'react'
+import type { VectorSpaceLimitationModel } from '@dify/contracts/api/console/features/types.gen'
 import { useTranslation } from 'react-i18next'
-import { useProviderContext } from '@/context/provider-context'
-import { Plan } from '../type'
-import UsageInfo from '../usage-info'
-import { getPlanVectorSpaceLimitMB } from '../utils'
+import { getVectorSpaceQuota } from '../quota'
+import { UsageInfo } from '../usage-info'
+import { UsageCard, UsageCardHeader, UsageCardIcon, UsageCardLabel } from './usage-card'
 
 type Props = {
   className?: string
+  isSandboxPlan: boolean
+  vectorSpace: VectorSpaceLimitationModel | undefined
 }
 
-// Storage threshold in MB - usage below this shows as "< 50 MB"
-const STORAGE_THRESHOLD_MB = getPlanVectorSpaceLimitMB(Plan.sandbox)
+export function VectorSpaceInfo({ className, isSandboxPlan, vectorSpace }: Props) {
+  const { t } = useTranslation(['billing'])
+  const name = t(($) => $['usagePage.vectorSpace'], { ns: 'billing' })
 
-const VectorSpaceInfo: FC<Props> = ({
-  className,
-}) => {
-  const { t } = useTranslation()
-  const { plan } = useProviderContext()
-  const {
-    type,
-    usage,
-    total,
-  } = plan
-
-  // Determine total based on plan type (in MB), derived from ALL_PLANS config
-  const getTotalInMB = () => {
-    const planLimit = getPlanVectorSpaceLimitMB(type as BasicPlan)
-    // For known plans, use the config value; otherwise fall back to API response
-    return planLimit > 0 ? planLimit : total.vectorSpace
+  if (!vectorSpace) {
+    return (
+      <UsageCard className={className}>
+        <UsageCardIcon className="i-ri-hard-drive-3-line" />
+        <UsageCardHeader>
+          <UsageCardLabel>{name}</UsageCardLabel>
+        </UsageCardHeader>
+        <div className="system-xs-regular text-text-secondary">
+          {t(($) => $['errors.unavailable'], { ns: 'billing' })}
+        </div>
+      </UsageCard>
+    )
   }
-
-  const totalInMB = getTotalInMB()
-  const isSandbox = type === Plan.sandbox
 
   return (
     <UsageInfo
       className={className}
-      Icon={RiHardDrive3Line}
-      name={t('usagePage.vectorSpace', { ns: 'billing' })}
-      tooltip={t('usagePage.vectorSpaceTooltip', { ns: 'billing' }) as string}
-      usage={usage.vectorSpace}
-      total={totalInMB}
+      iconClassName="i-ri-hard-drive-3-line"
+      name={name}
+      tooltip={t(($) => $['usagePage.vectorSpaceTooltip'], { ns: 'billing' }) as string}
+      quota={getVectorSpaceQuota(vectorSpace)}
       unit="MB"
-      unitPosition="inline"
       storageMode
-      storageThreshold={STORAGE_THRESHOLD_MB}
-      storageTooltip={t('usagePage.storageThresholdTooltip', { ns: 'billing' }) as string}
-      isSandboxPlan={isSandbox}
+      storageThreshold={50}
+      storageTooltip={t(($) => $['usagePage.storageThresholdTooltip'], { ns: 'billing' }) as string}
+      isSandboxPlan={isSandboxPlan}
+      usageUnknown={vectorSpace.usage_unknown}
     />
   )
 }
-export default React.memo(VectorSpaceInfo)

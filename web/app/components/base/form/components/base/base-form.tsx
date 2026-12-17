@@ -1,37 +1,22 @@
+import type { AnyFieldApi, AnyFormApi } from '@tanstack/react-form'
+import type { ReactNode } from 'react'
+import type { BaseFieldProps } from './base-field'
 import type {
-  AnyFieldApi,
-  AnyFormApi,
-} from '@tanstack/react-form'
-import type {
-  BaseFieldProps,
-} from '.'
-import type { FieldState, FormRef, FormSchema, SetFieldsParam } from '@/app/components/base/form/types'
-import {
-  useForm,
-  useStore,
-} from '@tanstack/react-form'
-import {
-  memo,
-  useCallback,
-  useImperativeHandle,
-  useMemo,
-  useState,
-} from 'react'
-import {
-  useGetFormValues,
-  useGetValidators,
-} from '@/app/components/base/form/hooks'
-import {
-
-  FormItemValidateStatusEnum,
-
+  FieldState,
+  FormRef,
+  FormSchema,
+  SetFieldsParam,
 } from '@/app/components/base/form/types'
-import { cn } from '@/utils/classnames'
-import {
-  BaseField,
-} from '.'
+import { cn } from '@langgenius/dify-ui/cn'
+import { useForm, useSelector } from '@tanstack/react-form'
+import { Fragment, memo, useCallback, useImperativeHandle, useMemo, useRef, useState } from 'react'
+import { useGetFormValues } from '@/app/components/base/form/hooks/use-get-form-values'
+import { useGetValidators } from '@/app/components/base/form/hooks/use-get-validators'
+import { FormItemValidateStatusEnum } from '@/app/components/base/form/types'
+import BaseField from './base-field'
 
 export type BaseFormProps = {
+  id?: string
   formSchemas?: FormSchema[]
   defaultValues?: Record<string, any>
   formClassName?: string
@@ -39,12 +24,19 @@ export type BaseFormProps = {
   disabled?: boolean
   formFromProps?: AnyFormApi
   onChange?: (field: string, value: any) => void
-  onSubmit?: (e: React.FormEvent<HTMLFormElement>) => void
+  onSubmit?: (e: React.SubmitEvent<HTMLFormElement>) => void
   preventDefaultSubmit?: boolean
-} & Pick<BaseFieldProps, 'fieldClassName' | 'labelClassName' | 'inputContainerClassName' | 'inputClassName'>
+  renderAfterField?: (schema: FormSchema) => ReactNode
+} & Pick<
+  BaseFieldProps,
+  'fieldClassName' | 'labelClassName' | 'inputContainerClassName' | 'inputClassName'
+>
+
+const EMPTY_FORM_SCHEMAS: FormSchema[] = []
 
 const BaseForm = ({
-  formSchemas = [],
+  id,
+  formSchemas = EMPTY_FORM_SCHEMAS,
   defaultValues,
   formClassName,
   fieldClassName,
@@ -57,27 +49,47 @@ const BaseForm = ({
   onChange,
   onSubmit,
   preventDefaultSubmit = false,
+  renderAfterField,
 }: BaseFormProps) => {
   const initialDefaultValues = useMemo(() => {
-    if (defaultValues)
-      return defaultValues
+    if (defaultValues) return defaultValues
 
-    return formSchemas.reduce((acc, schema) => {
-      if (schema.default)
-        acc[schema.name] = schema.default
-      return acc
-    }, {} as Record<string, any>)
-  }, [defaultValues])
+    return formSchemas.reduce(
+      (acc, schema) => {
+        if (schema.default !== undefined) acc[schema.name] = schema.default
+        return acc
+      },
+      {} as Record<string, any>,
+    )
+  }, [defaultValues, formSchemas])
   const formFromHook = useForm({
     defaultValues: initialDefaultValues,
   })
   const form: any = formFromProps || formFromHook
-  const { getFormValues } = useGetFormValues(form, formSchemas)
+  const formElementRef = useRef<HTMLFormElement>(null)
+  const focusInvalidField = useCallback(
+    (name: string) => {
+      form.setFieldMeta(name, (meta: AnyFieldApi['state']['meta']) => ({
+        ...meta,
+        isTouched: true,
+      }))
+      const fieldElement = Array.from(
+        formElementRef.current?.querySelectorAll<HTMLElement>('[data-form-field]') ?? [],
+      ).find((element) => element.dataset.formField === name)
+      fieldElement
+        ?.querySelector<HTMLElement>(
+          'input:not([type="hidden"]):not(:disabled), button:not(:disabled), textarea:not(:disabled), [role="checkbox"]:not([aria-disabled="true"]), [role="radio"]:not([aria-disabled="true"])',
+        )
+        ?.focus()
+    },
+    [form],
+  )
+  const { getFormValues } = useGetFormValues(form, formSchemas, focusInvalidField)
   const { getValidators } = useGetValidators()
 
   const [fieldStates, setFieldStates] = useState<Record<string, FieldState>>({})
 
-  const showOnValues = useStore(form.store, (s: any) => {
+  const showOnValues = useSelector(form.store, (s: any) => {
     const result: Record<string, any> = {}
     formSchemas.forEach((schema) => {
       const { show_on } = schema
@@ -90,33 +102,34 @@ const BaseForm = ({
     return result
   })
 
-  const setFields = useCallback((fields: SetFieldsParam[]) => {
-    const newFieldStates: Record<string, FieldState> = { ...fieldStates }
+  const setFields = useCallback(
+    (fields: SetFieldsParam[]) => {
+      const newFieldStates: Record<string, FieldState> = { ...fieldStates }
 
-    for (const field of fields) {
-      const { name, value, errors, warnings, validateStatus, help } = field
+      for (const field of fields) {
+        const { name, value, errors, warnings, validateStatus, help } = field
 
-      if (value !== undefined)
-        form.setFieldValue(name, value)
+        if (value !== undefined) form.setFieldValue(name, value)
 
-      let finalValidateStatus = validateStatus
-      if (!finalValidateStatus) {
-        if (errors && errors.length > 0)
-          finalValidateStatus = FormItemValidateStatusEnum.Error
-        else if (warnings && warnings.length > 0)
-          finalValidateStatus = FormItemValidateStatusEnum.Warning
+        let finalValidateStatus = validateStatus
+        if (!finalValidateStatus) {
+          if (errors && errors.length > 0) finalValidateStatus = FormItemValidateStatusEnum.Error
+          else if (warnings && warnings.length > 0)
+            finalValidateStatus = FormItemValidateStatusEnum.Warning
+        }
+
+        newFieldStates[name] = {
+          validateStatus: finalValidateStatus,
+          help,
+          errors,
+          warnings,
+        }
       }
 
-      newFieldStates[name] = {
-        validateStatus: finalValidateStatus,
-        help,
-        errors,
-        warnings,
-      }
-    }
-
-    setFieldStates(newFieldStates)
-  }, [form, fieldStates])
+      setFieldStates(newFieldStates)
+    },
+    [form, fieldStates],
+  )
 
   useImperativeHandle(ref, () => {
     return {
@@ -130,58 +143,67 @@ const BaseForm = ({
     }
   }, [form, getFormValues, setFields])
 
-  const renderField = useCallback((field: AnyFieldApi) => {
-    const formSchema = formSchemas?.find(schema => schema.name === field.name)
+  const renderField = useCallback(
+    (field: AnyFieldApi) => {
+      const formSchema = formSchemas?.find((schema) => schema.name === field.name)
 
-    if (formSchema) {
-      return (
-        <BaseField
-          field={field}
-          formSchema={formSchema}
-          fieldClassName={fieldClassName ?? formSchema.fieldClassName}
-          labelClassName={labelClassName ?? formSchema.labelClassName}
-          inputContainerClassName={inputContainerClassName}
-          inputClassName={inputClassName}
-          disabled={disabled}
-          onChange={onChange}
-          fieldState={fieldStates[field.name]}
-        />
-      )
-    }
+      if (formSchema) {
+        return (
+          <BaseField
+            field={field}
+            formSchema={formSchema}
+            fieldClassName={fieldClassName ?? formSchema.fieldClassName}
+            labelClassName={labelClassName ?? formSchema.labelClassName}
+            inputContainerClassName={inputContainerClassName}
+            inputClassName={inputClassName}
+            disabled={disabled}
+            onChange={onChange}
+            fieldState={fieldStates[field.name]}
+          />
+        )
+      }
 
-    return null
-  }, [formSchemas, fieldClassName, labelClassName, inputContainerClassName, inputClassName, disabled, onChange, fieldStates])
-
-  const renderFieldWrapper = useCallback((formSchema: FormSchema) => {
-    const validators = getValidators(formSchema)
-    const {
-      name,
-      show_on = [],
-    } = formSchema
-
-    const show = show_on?.every((condition) => {
-      const conditionValue = showOnValues[condition.variable]
-      return conditionValue === condition.value
-    })
-
-    if (!show)
       return null
+    },
+    [
+      formSchemas,
+      fieldClassName,
+      labelClassName,
+      inputContainerClassName,
+      inputClassName,
+      disabled,
+      onChange,
+      fieldStates,
+    ],
+  )
 
-    return (
-      <form.Field
-        key={name}
-        name={name}
-        validators={validators}
-      >
-        {renderField}
-      </form.Field>
-    )
-  }, [renderField, form, getValidators, showOnValues])
+  const renderFieldWrapper = useCallback(
+    (formSchema: FormSchema) => {
+      const validators = getValidators(formSchema)
+      const { name, show_on = [] } = formSchema
 
-  if (!formSchemas?.length)
-    return null
+      const show = show_on?.every((condition) => {
+        const conditionValue = showOnValues[condition.variable]
+        return conditionValue === condition.value
+      })
 
-  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+      if (!show) return null
+
+      return (
+        <Fragment key={name}>
+          <form.Field name={name} validators={validators}>
+            {renderField}
+          </form.Field>
+          {renderAfterField?.(formSchema)}
+        </Fragment>
+      )
+    },
+    [renderField, form, getValidators, showOnValues, renderAfterField],
+  )
+
+  if (!formSchemas?.length) return null
+
+  const handleSubmit = (e: React.SubmitEvent<HTMLFormElement>) => {
     if (preventDefaultSubmit) {
       e.preventDefault()
       e.stopPropagation()
@@ -190,10 +212,7 @@ const BaseForm = ({
   }
 
   return (
-    <form
-      className={cn(formClassName)}
-      onSubmit={handleSubmit}
-    >
+    <form id={id} ref={formElementRef} className={cn(formClassName)} onSubmit={handleSubmit}>
       {formSchemas.map(renderFieldWrapper)}
     </form>
   )

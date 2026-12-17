@@ -1,91 +1,77 @@
 'use client'
-import type { FC } from 'react'
-import * as React from 'react'
-import { useCallback } from 'react'
+
+import type { DialogHandle } from '@langgenius/dify-ui/dialog'
+import type { ReactNode } from 'react'
+import { Button } from '@langgenius/dify-ui/button'
+import { DialogClose } from '@langgenius/dify-ui/dialog'
+import { useQueryState } from 'nuqs'
 import { useTranslation } from 'react-i18next'
-import Button from '@/app/components/base/button'
-import Modal from '@/app/components/base/modal'
+import { UpgradeModal } from '@/app/components/base/upgrade-modal'
+import {
+  pricingQueryParamName,
+  pricingQueryParser,
+} from '@/app/components/billing/pricing/query-params'
 import UpgradeBtn from '@/app/components/billing/upgrade-btn'
-import { useModalContext } from '@/context/modal-context'
-import { SquareChecklist } from '../../base/icons/src/vender/other'
-import styles from './style.module.css'
 
 type Props = {
-  Icon?: React.ComponentType<React.SVGProps<SVGSVGElement>>
+  iconClassName?: string
   title: string
   description: string
-  extraInfo?: React.ReactNode
-  show: boolean
-  onClose: () => void
+  extraInfo?: ReactNode
+  loc?: string
   onUpgrade?: () => void
-}
+} & (
+  | { show: boolean; onClose: () => void; dialogHandle?: never }
+  | { dialogHandle: DialogHandle; show?: never; onClose?: never }
+)
 
-const PlanUpgradeModal: FC<Props> = ({
-  Icon = SquareChecklist,
+export function PlanUpgradeModal({
+  iconClassName = 'i-custom-vender-other-square-checklist',
   title,
   description,
   extraInfo,
-  show,
-  onClose,
+  loc = 'trigger-events-limit-modal',
   onUpgrade,
-}) => {
-  const { t } = useTranslation()
-  const { setShowPricingModal } = useModalContext()
+  show,
+  dialogHandle,
+  onClose,
+}: Props) {
+  const { t } = useTranslation(['billing'])
+  const [, setPricing] = useQueryState(pricingQueryParamName, pricingQueryParser)
 
-  const handleUpgrade = useCallback(() => {
-    onClose()
-    if (onUpgrade)
-      onUpgrade()
-    else
-      setShowPricingModal()
-  }, [onClose, onUpgrade, setShowPricingModal])
+  const handleUpgrade = () => {
+    onUpgrade?.()
+    if (dialogHandle) dialogHandle.close()
+    else onClose()
+    void setPricing('open')
+  }
 
   return (
-    <Modal
-      isShow={show}
-      onClose={onClose}
-      closable={false}
-      clickOutsideNotClose
-      className={`${styles.surface} w-[580px] rounded-2xl !p-0`}
-    >
-      <div className="relative">
-        <div
-          aria-hidden
-          className={`${styles.heroOverlay} pointer-events-none absolute inset-0`}
-        />
-        <div className="px-8 pt-8">
-          <div className={`${styles.icon} flex size-12 items-center justify-center rounded-xl shadow-lg backdrop-blur-[5px]`}>
-            <Icon className="size-6 text-text-primary-on-surface" />
-          </div>
-          <div className="mt-6 space-y-2">
-            <div className={`${styles.highlight} title-3xl-semi-bold`}>
-              {title}
-            </div>
-            <div className="system-md-regular text-text-tertiary">
-              {description}
-            </div>
-          </div>
-          {extraInfo}
-        </div>
-      </div>
-
-      <div className="mb-8 mt-10 flex justify-end space-x-2 px-8">
-        <Button
-          onClick={onClose}
-        >
-          {t('triggerLimitModal.dismiss', { ns: 'billing' })}
-        </Button>
-        <UpgradeBtn
-          size="custom"
-          isShort
-          onClick={handleUpgrade}
-          className="!h-8 !rounded-lg px-2"
-          labelKey="triggerLimitModal.upgrade"
-          loc="trigger-events-limit-modal"
-        />
-      </div>
-    </Modal>
+    <UpgradeModal
+      open={show}
+      dialogHandle={dialogHandle}
+      onOpenChange={(open) => {
+        if (!open) onClose?.()
+      }}
+      iconClassName={iconClassName}
+      title={title}
+      description={description}
+      extraInfo={extraInfo}
+      footer={
+        <>
+          <DialogClose render={<Button />}>
+            {t(($) => $['triggerLimitModal.dismiss'], { ns: 'billing' })}
+          </DialogClose>
+          <UpgradeBtn
+            size="custom"
+            isShort
+            onClick={handleUpgrade}
+            className="h-8! rounded-lg! px-2"
+            labelKey="triggerLimitModal.upgrade"
+            loc={loc}
+          />
+        </>
+      }
+    />
   )
 }
-
-export default React.memo(PlanUpgradeModal)
