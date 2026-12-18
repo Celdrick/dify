@@ -431,6 +431,11 @@ class ConsoleAppService:
         permissions = self._access.permissions(context)
         if isinstance(params, AppListParams):
             params = permissions.filter_list(params)
+            if not params.for_selection:
+                # Fork policy: the console app list shows only apps created by
+                # the requesting account; PAT resource selection keeps upstream
+                # accessible-resource behavior.
+                params = params.model_copy(update={"is_created_by_me": True})
         page = self._apps.list_apps(context, params)
         if not page.data or (isinstance(params, AppListParams) and params.for_selection):
             return page

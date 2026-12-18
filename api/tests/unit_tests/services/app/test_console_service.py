@@ -381,12 +381,22 @@ def test_list_applies_visibility_and_enriches_materialized_records(ports: Ports)
     assert context == CONTEXT
     assert isinstance(filtered, AppListParams)
     assert filtered.accessible_app_ids == ["app"]
+    assert filtered.is_created_by_me is True
     assert params.accessible_app_ids is None
     assert result.page == 2
     assert result.data[0].permission_keys == ["app.preview"]
     assert result.data[0].access_mode == "private"
     assert RECORD.access_mode is None
     assert access.calls == [("permissions", CONTEXT, None), ("modes", ["app"])]
+
+
+def test_selection_list_keeps_accessible_resource_behavior(ports: Ports) -> None:
+    service, apps, _, _, _ = ports
+    service.list_apps(CONTEXT, AppListParams(for_selection=True))
+    _, _, selected = apps.calls[0]
+    assert isinstance(selected, AppListParams)
+    assert selected.is_created_by_me is not True
+    assert selected.accessible_app_ids == ["app"]
 
 
 def test_empty_list_skips_external_enrichment(ports: Ports) -> None:

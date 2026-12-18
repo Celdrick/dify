@@ -533,10 +533,6 @@ class ConsoleAppRepository(ConsoleApps, DiscoveryApps, RelatedApps, DraftOwnerRe
                     session,
                 )
             else:
-                # Fork policy: the console app listing only exposes apps created by
-                # the requesting account. Reuse upstream's creator filter instead of
-                # adding a second predicate; shared/accessible ids cannot widen it.
-                params = params.model_copy(update={"is_created_by_me": True})
                 page = self.get_paginate_apps(
                     context.account_id,
                     context.active_workspace_id,
