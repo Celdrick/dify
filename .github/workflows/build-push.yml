@@ -16,8 +16,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  DIFY_WEB_IMAGE_NAME: ${{ vars.DIFY_WEB_IMAGE_NAME || 'langgenius/dify-web' }}
-  DIFY_API_IMAGE_NAME: ${{ vars.DIFY_API_IMAGE_NAME || 'langgenius/dify-api' }}
+  DIFY_WEB_IMAGE_NAME: ${{ vars.DIFY_WEB_IMAGE_NAME || 'celdrick/dify-web' }}
+  DIFY_API_IMAGE_NAME: ${{ vars.DIFY_API_IMAGE_NAME || 'celdrick/dify-api' }}
   DIFY_AGENT_IMAGE_NAME: ${{ vars.DIFY_AGENT_IMAGE_NAME || 'langgenius/dify-agent-backend' }}
   DIFY_AGENT_LOCAL_SANDBOX_IMAGE_NAME: ${{ vars.DIFY_AGENT_LOCAL_SANDBOX_IMAGE_NAME || 'langgenius/dify-agent-local-sandbox' }}
 
@@ -27,7 +27,6 @@ jobs:
     if: github.repository == 'Celdrick/dify'
     permissions:
       contents: read
-      id-token: write
     strategy:
       matrix:
         include:
@@ -37,28 +36,14 @@ jobs:
             build_context: '{{defaultContext}}'
             file: 'api/Dockerfile'
             platform: linux/amd64
-            runs_on: depot-ubuntu-24.04-4
+            runs_on: ubuntu-24.04
           - service_name: 'build-web-amd64'
             image_name_env: 'DIFY_WEB_IMAGE_NAME'
             artifact_context: 'web'
             build_context: '{{defaultContext}}'
             file: 'web/Dockerfile'
             platform: linux/amd64
-            runs_on: depot-ubuntu-24.04-4
-          - service_name: 'build-agent-amd64'
-            image_name_env: 'DIFY_AGENT_IMAGE_NAME'
-            artifact_context: 'agent'
-            build_context: '{{defaultContext}}'
-            file: 'dify-agent/Dockerfile'
-            platform: linux/amd64
-            runs_on: depot-ubuntu-24.04-4
-          - service_name: 'build-agent-local-sandbox-amd64'
-            image_name_env: 'DIFY_AGENT_LOCAL_SANDBOX_IMAGE_NAME'
-            artifact_context: 'local-sandbox'
-            build_context: '{{defaultContext}}'
-            file: 'dify-agent-runtime/docker/Dockerfile'
-            platform: linux/amd64
-            runs_on: depot-ubuntu-24.04-4
+            runs_on: ubuntu-24.04
 
     steps:
       - name: Prepare
@@ -72,8 +57,8 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USER }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Set up Depot CLI
-        uses: depot/setup-action@91bc8495a33ebfc504ffc89e5674379ccf23c29c # v1.7.2
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Extract metadata for Docker
         id: meta
@@ -83,9 +68,8 @@ jobs:
 
       - name: Build Docker image
         id: build
-        uses: depot/build-push-action@0f27be7c41d76663a98518dfe68f1c46582242c4 # v1.19.0
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
-          project: ${{ vars.DEPOT_PROJECT_ID }}
           context: ${{ matrix.build_context }}
           file: ${{ matrix.file }}
           platforms: ${{ matrix.platform }}
@@ -110,7 +94,7 @@ jobs:
           retention-days: 1
 
   fork-build-validate:
-    if: github.repository != 'langgenius/dify'
+    if: github.repository != 'langgenius/dify' && github.repository != 'Celdrick/dify'
     runs-on: ubuntu-24.04
     strategy:
       matrix:
@@ -141,7 +125,7 @@ jobs:
 
   create-manifest:
     needs: build
-    runs-on: depot-ubuntu-24.04
+    runs-on: ubuntu-24.04
     if: github.repository == 'Celdrick/dify'
     strategy:
       matrix:
@@ -152,12 +136,6 @@ jobs:
           - service_name: 'merge-web-images'
             image_name_env: 'DIFY_WEB_IMAGE_NAME'
             context: 'web'
-          - service_name: 'merge-agent-images'
-            image_name_env: 'DIFY_AGENT_IMAGE_NAME'
-            context: 'agent'
-          - service_name: 'merge-agent-local-sandbox-images'
-            image_name_env: 'DIFY_AGENT_LOCAL_SANDBOX_IMAGE_NAME'
-            context: 'local-sandbox'
     steps:
       - name: Download digests
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
