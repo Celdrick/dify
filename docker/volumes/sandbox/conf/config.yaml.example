@@ -11,9 +11,14 @@ nodejs_path: /usr/local/bin/node
 enable_network: True
 allowed_syscalls:
   - 1
-  - 2
+  - 2 # open: reqwest/Arrow/pandas open(2), not just openat
   - 3
+  - 89 # readlink: pandas/Arrow resolve /etc/je_arrow_malloc.conf
+  - 281 # epoll_pwait: OpenSSL/python shutdown (upstream only adds it when networking is on)
   # add all the syscalls which you require
+allowed_env_vars:
+  - SSL_CERT_FILE # the image's CA bundle path must survive the sandbox env scrub for proxied HTTPS
+  - OPENBLAS_NUM_THREADS # cap OpenBLAS threads so numpy/pandas exit cleanly inside the sandbox
 proxy:
   socks5: ''
   http: ''

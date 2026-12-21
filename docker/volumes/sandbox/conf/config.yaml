@@ -9,7 +9,13 @@ python_path: python3
 python_pip_mirror_url: http://172.16.254.54:18081/repository/pypi-p/simple/
 enable_network: True # please make sure there is no network risk in your environment
 enable_preload: False # keep disabled: preload code is security-sensitive
-allowed_syscalls: # please leave it empty if you have no idea how seccomp works
+allowed_syscalls: # built-in allowlist plus the syscalls this amd64 Python 3.14 image needs
+  - 2 # open: reqwest/Arrow/pandas open(2), not just openat
+  - 89 # readlink: pandas/Arrow resolve /etc/je_arrow_malloc.conf
+  - 281 # epoll_pwait: OpenSSL/python shutdown (upstream only adds it when networking is on)
+allowed_env_vars:
+  - SSL_CERT_FILE # the image's CA bundle path must survive the sandbox env scrub for proxied HTTPS
+  - OPENBLAS_NUM_THREADS # cap OpenBLAS threads so numpy/pandas exit cleanly inside the sandbox
 proxy:
   socks5: ''
   http: ''

@@ -624,7 +624,6 @@ services:
       - ./.env
       - ./envs/core-services/sandbox.defaults
     volumes:
-      - ./volumes/sandbox/dependencies:/dependencies
       - ./volumes/sandbox/conf:/conf
     healthcheck:
       test: ["CMD-SHELL", 'curl -f "http://localhost:$$SANDBOX_PORT/health"']
