@@ -5,7 +5,9 @@ app:
 max_workers: 4
 max_requests: 50
 worker_timeout: 60
+python_path: python3
 enable_network: True # please make sure there is no network risk in your environment
+enable_preload: False # keep disabled: preload code is security-sensitive
 allowed_syscalls: # please leave it empty if you have no idea how seccomp works
 proxy:
   socks5: ''

@@ -106,7 +106,7 @@ services:
 
   # The DifySandbox
   sandbox:
-    image: langgenius/dify-sandbox:0.2.15
+    image: celdrick/dify-sandbox:main
     restart: always
     env_file:
       - ./middleware.env

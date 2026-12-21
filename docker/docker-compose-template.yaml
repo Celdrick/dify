@@ -614,7 +614,7 @@ services:
 
   # The DifySandbox
   sandbox:
-    image: ${DIFY_SANDBOX_IMAGE:-celdrick/dify-sandbox:main-amd64}
+    image: ${DIFY_SANDBOX_IMAGE:-celdrick/dify-sandbox:main}
     restart: always
     env_file:
       - path: ./envs/core-services/sandbox.env
