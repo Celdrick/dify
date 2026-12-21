@@ -622,6 +622,22 @@ services:
   sandbox:
     image: ${DIFY_SANDBOX_IMAGE:-celdrick/dify-sandbox:main}
     restart: always
+    # The API starts before dependency discovery finishes copying /etc into the
+    # Python chroot. Seed the live Docker resolver and hosts entries first so
+    # ssrf_proxy is resolvable throughout startup; dependency initialization
+    # refreshes these files again later.
+    entrypoint:
+      - /bin/bash
+      - -ec
+      - |
+        mkdir -p /var/sandbox/sandbox-python/etc
+        for file in hosts resolv.conf nsswitch.conf; do
+          if [ -f "/etc/$$file" ]; then
+            cp "/etc/$$file" "/var/sandbox/sandbox-python/etc/$$file"
+            chmod 444 "/var/sandbox/sandbox-python/etc/$$file"
+          fi
+        done
+        exec /entrypoint.sh
     env_file:
       - path: ./envs/core-services/sandbox.env
         required: false
