@@ -5,7 +5,8 @@
 SANDBOX_HTTP_PROXY=${SANDBOX_HTTP_PROXY:-http://ssrf_proxy:3128}
 SANDBOX_HTTPS_PROXY=${SANDBOX_HTTPS_PROXY:-http://ssrf_proxy:3128}
 SANDBOX_PORT=${SANDBOX_PORT:-8194}
-PIP_MIRROR_URL=${PIP_MIRROR_URL:-https://pypi.tuna.tsinghua.edu.cn/simple}
+PIP_MIRROR_URL=${PIP_MIRROR_URL:-http://172.16.254.54:18081/repository/pypi-p/simple/}
+PIP_TRUSTED_HOST=${PIP_TRUSTED_HOST:-172.16.254.54:18081}
 # Use a strong key for your deployment, generated with `openssl rand -base64 42`.
 # Set the same value for CODE_EXECUTION_API_KEY in the API/worker configuration.
 SANDBOX_API_KEY=${SANDBOX_API_KEY:-dify-sandbox}
