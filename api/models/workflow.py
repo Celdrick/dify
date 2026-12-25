@@ -2275,12 +2275,15 @@ class WorkflowPauseReason(DefaultFieldsDCMixin, TypeBase):
 
     type_: Mapped[PauseReasonType] = mapped_column(EnumText(PauseReasonType), nullable=False)
 
-    # form_id is not empty if and only if type_ is one of the Human Input pause variants.
-    #
-    form_id: Mapped[str] = mapped_column(
-        String(36),
-        nullable=False,
-        default="",
+    # form_id is set if and only if type_ is one of the Human Input pause variants.
+    # Other pause reasons (e.g. scheduled pauses) leave it NULL. It uses
+    # StringUUID (native uuid on PostgreSQL) so it joins to human_input_forms.id
+    # without an explicit cast; the original String(36)/varchar column made that
+    # join fail with "operator does not exist: character varying = uuid".
+    form_id: Mapped[str | None] = mapped_column(
+        StringUUID,
+        nullable=True,
+        default=None,
     )
 
     # message records the text description of this pause reason. For example,
