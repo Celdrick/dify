@@ -1,7 +1,7 @@
 """align workflow_pause_reasons.form_id type with human_input_forms.id
 
 Revision ID: e7c2a91b4d03
-Revises: 0e655babba65
+Revises: 2c85aed4013a
 Create Date: 2026-12-25 16:10:00.000000
 
 ``workflow_pause_reasons.form_id`` was created as ``String(36)`` (``varchar``)
@@ -24,7 +24,11 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "e7c2a91b4d03"
-down_revision = "0e655babba65"
+# Re-parented onto the upstream 1.21.1 migration head (2c85aed4013a) after the
+# f5b99ec946..4504f8092e merge; it originally descended from 0e655babba65,
+# which upstream merged into f4073687493a on the way to that head. This keeps a
+# single Alembic head while preserving the revision id stamped on the live DB.
+down_revision = "2c85aed4013a"
 branch_labels = None
 depends_on = None
 

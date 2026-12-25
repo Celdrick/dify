@@ -4,7 +4,7 @@ import type {
   AgentLogSourceListResponse,
 } from '@dify/contracts/api/console/agent/types.gen'
 import { QueryClient } from '@tanstack/react-query'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { render as renderWithoutRouter, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { initialWorkspaceSummary } from '@/context/app-context-defaults'
 import { consoleQuery } from '@/service/console'
@@ -13,8 +13,11 @@ import { QueryClientTestProvider } from '@/test/console/query-provider'
 import { createSystemFeaturesFixture } from '@/test/console/system-features'
 import { createDeferred } from '@/test/deferred'
 import { createAgentFixture } from '@/test/fixtures/agent'
+import { createRouterTestRenderer } from '@/test/navigation'
 import { createNuqsTestWrapper } from '@/test/nuqs-testing'
 import { AgentLogsPage } from '../page'
+
+const render = createRouterTestRenderer(renderWithoutRouter)
 
 const mocks = vi.hoisted(() => ({
   logsQueryFn: vi.fn(),
@@ -72,6 +75,7 @@ const populatedLogsResponse: AgentLogListResponse = {
       created_at: 1781660000,
       end_user_id: 'end-user-1',
       id: 'log-1',
+      is_sub_agent: false,
       message_count: 3,
       operation_rate: null,
       source: {
@@ -103,6 +107,7 @@ const workflowLogsResponse: AgentLogListResponse = {
       created_at: 1781660000,
       end_user_id: 'end-user-1',
       id: 'execution-1',
+      is_sub_agent: false,
       message_count: 1,
       operation_rate: null,
       source: {
@@ -430,7 +435,7 @@ describe('AgentLogsPage', () => {
       ).toBeInTheDocument()
     })
 
-    it('shows a loading row instead of a previous empty result while refetching', async () => {
+    it('shows loading rows instead of a previous empty result while refetching', async () => {
       const user = userEvent.setup()
       const nextLogs = createDeferred<AgentLogListResponse>()
       mocks.logsQueryFn
@@ -442,12 +447,12 @@ describe('AgentLogsPage', () => {
       const empty = await screen.findByText('appLog.table.empty.element.title')
       await user.click(screen.getByRole('button', { name: 'common.sorting.ascending' }))
 
-      expect(await screen.findByRole('row', { busy: true })).toBeInTheDocument()
+      expect(await screen.findByRole('rowgroup', { busy: true })).toBeInTheDocument()
       expect(empty).not.toBeInTheDocument()
 
       nextLogs.resolve(populatedLogsResponse)
       expect(await screen.findByText('Previous conversation')).toBeInTheDocument()
-      expect(screen.queryByRole('row', { busy: true })).not.toBeInTheDocument()
+      expect(screen.queryByRole('rowgroup', { busy: true })).not.toBeInTheDocument()
     })
 
     it('should keep existing log rows visible while filter changes refetch', async () => {
